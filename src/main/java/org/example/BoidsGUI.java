@@ -8,24 +8,26 @@ public class BoidsGUI extends JFrame{
     JPanel toolbar = new JPanel();
     Canvas display = new Canvas();
 
+    JSlider slider;
+    JButton startButton;
+    JButton endButton;
+
     void init () {
-        JLabel label = new JLabel("500 Boids");
-        JFormattedTextField textField = new JFormattedTextField(500);
-        JButton startButton = new JButton("Start");
-        JSlider slider = new JSlider(JSlider.HORIZONTAL, 0, 1000, 500);
+        JLabel label = new JLabel("50 Boids");
+        JFormattedTextField textField = new JFormattedTextField(50);
+        startButton = new JButton("Start");
+        endButton = new JButton("Stop");
+        slider = new JSlider(JSlider.HORIZONTAL, 1, 100, 50);
 
         textField.addActionListener(_ -> slider.setValue(Integer.parseInt(textField.getText())));
         slider.addChangeListener(_ -> {
             label.setText(slider.getValue() + " Boids");
             textField.setText(String.valueOf(slider.getValue()));
         });
-        startButton.addActionListener(_ -> {
-            display.triangle.angle += 15;
-            display.update(display.getGraphics());
-        });
 
         toolbar.setBorder(new LineBorder(new Color(0,0,255),4));
         toolbar.add(startButton);
+        toolbar.add(endButton);
         toolbar.add(slider);
         toolbar.add(textField);
         toolbar.add(label);
@@ -46,6 +48,15 @@ public class BoidsGUI extends JFrame{
     public static void main(String[] args) {
         BoidsGUI boidsGUI = new BoidsGUI();
         boidsGUI.init();
+        System.out.println(new Triangle(1,2,3,Color.GREEN));
+    }
+
+    public void updateDisplay() {
+        display.update(display.getGraphics());
+    }
+
+    public void setTriangles (Triangle[] triangles) {
+        display.triangles                = triangles;
     }
 }
 

@@ -6,6 +6,9 @@ public class Triangle {
     int x, y, angle;
     Color color;
 
+    public Triangle() {
+    }
+
     public Triangle(int x, int y, int angle, Color color) {
         this.x = x;
         this.y = y;
@@ -45,5 +48,15 @@ public class Triangle {
             polygon.ypoints[i] += y;
         }
         return polygon;
+    }
+
+    @Override
+    public String toString() {
+        return "Triangle{" +
+                "x=" + x +
+                ", y=" + y +
+                ", angle=" + angle +
+                ", color=" + color +
+                '}';
     }
 }
