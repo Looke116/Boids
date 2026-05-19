@@ -4,6 +4,7 @@ import jade.core.AID;
 import jade.core.Agent;
 import jade.core.behaviours.CyclicBehaviour;
 import jade.core.behaviours.TickerBehaviour;
+import jade.domain.FIPAAgentManagement.Envelope;
 import jade.lang.acl.ACLMessage;
 import jade.wrapper.AgentController;
 import jade.wrapper.PlatformController;
@@ -21,12 +22,28 @@ public class BoidsManager extends Agent {
     int boidsCount;
     List<AID> boids;
     Map<AID, Triangle> boidsDetails;
+    ACLMessage periodicUpdate;
+    ACLMessage beginUpdate;
+    ACLMessage endUpdate;
+    int fps = 10;
+
+    ReceiveBoidsUpdate receiveBoidsUpdateBehaviour;
+    UpdateBehaviour updateBehaviour;
 
     protected void setup() {
         boidsGUI = new BoidsGUI();
         boidsGUI.init();
         boids = new ArrayList<>();
         boidsDetails = new HashMap<>();
+        periodicUpdate = new ACLMessage(ACLMessage.INFORM);
+        beginUpdate = new ACLMessage(ACLMessage.INFORM);
+        endUpdate = new ACLMessage(ACLMessage.INFORM);
+
+        beginUpdate.setContent("beginUpdate");
+        endUpdate.setContent("endUpdate");
+
+        receiveBoidsUpdateBehaviour = new ReceiveBoidsUpdate();
+        updateBehaviour = new UpdateBehaviour(this, 1000 / fps);
 
         boidsGUI.startButton.addActionListener(_ -> {
             boidsCount = boidsGUI.slider.getValue();
@@ -37,27 +54,6 @@ public class BoidsManager extends Agent {
             boidsDetails.clear();
             boids.clear();
         });
-
-        addBehaviour(new ReceiveUpdate());
-        addBehaviour(new TickerBehaviour(this, 100) {
-            @Override
-            protected void onTick() {
-//                ACLMessage msg = new ACLMessage(ACLMessage.INFORM);
-//                for (AID aid : boids) {
-//                    msg.addReceiver(aid);
-//                }
-//
-//                for (AID aid : boidsDetails.keySet()) {
-//                    Envelope envelope = new Envelope();
-//                    msg.setContent(boidsDetails.get(aid).toString());
-//                    msg.setSender(aid);
-//                    send(msg);
-//                }
-
-                boidsGUI.setTriangles(boidsDetails.values().toArray(new Triangle[0]));
-                boidsGUI.updateDisplay();
-            }
-        });
     }
 
     void createBoids() {
@@ -67,7 +63,14 @@ public class BoidsManager extends Agent {
                 String localName = "boid_" + i;
                 AgentController boid = container.createNewAgent(localName, "org.example.Boid", null);
                 boid.start();
-                boids.add(new AID(localName, AID.ISLOCALNAME));
+                AID aid =new AID(localName, AID.ISLOCALNAME);
+                boids.add(aid);
+                periodicUpdate.addReceiver(aid);
+                beginUpdate.addReceiver(aid);
+                endUpdate.addReceiver(aid);
+
+                addBehaviour(receiveBoidsUpdateBehaviour);
+                addBehaviour(updateBehaviour);
             }
         } catch (Exception e) {
             System.err.println("Exception while adding boids: " + e);
@@ -82,9 +85,33 @@ public class BoidsManager extends Agent {
             msg.addReceiver(aid);
         }
         send(msg);
+
+        removeBehaviour(receiveBoidsUpdateBehaviour);
+        removeBehaviour(updateBehaviour);
     }
 
-    class ReceiveUpdate extends CyclicBehaviour {
+    class UpdateBehaviour extends TickerBehaviour {
+        public UpdateBehaviour(Agent a, long period) {
+            super(a, period);
+        }
+
+        @Override
+        protected void onTick() {
+            send(beginUpdate);
+
+            for (AID aid : boidsDetails.keySet()) {
+                periodicUpdate.setContent(boidsDetails.get(aid).toString());
+                send(periodicUpdate);
+            }
+
+            send(endUpdate);
+
+            boidsGUI.setTriangles(boidsDetails.values().toArray(new Triangle[0]));
+            boidsGUI.updateDisplay();
+        }
+    }
+
+    class ReceiveBoidsUpdate extends CyclicBehaviour {
         @Override
         public void action() {
             ACLMessage msg = receive();
@@ -94,7 +121,8 @@ public class BoidsManager extends Agent {
                 Matcher matcher = pattern.matcher(msg.getContent());
 
                 if (!matcher.find()) {
-                    System.out.println("regex failed");
+                    System.out.println("manager - regex failed");
+                    System.out.println(msg.getContent());
                     return;
                 }
 

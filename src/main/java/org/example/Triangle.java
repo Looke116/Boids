@@ -19,8 +19,8 @@ public class Triangle {
     public Polygon getPolygon() {
         int x1, y1, x2, y2, x3, y3, bigOffset, smallOffset;
 
-        bigOffset = 33; // 50 * 2/3
-        smallOffset = 16; // 50 * 1/3
+        bigOffset = 10;
+        smallOffset = 5;
 
         // build triangle
         x1 = 0;

@@ -13,7 +13,7 @@ public class BoidsGUI extends JFrame{
     JButton endButton;
 
     void init () {
-        JLabel label = new JLabel("50 Boids");
+        JLabel label = new JLabel("Boids");
         JFormattedTextField textField = new JFormattedTextField(50);
         startButton = new JButton("Start");
         endButton = new JButton("Stop");
@@ -21,7 +21,6 @@ public class BoidsGUI extends JFrame{
 
         textField.addActionListener(_ -> slider.setValue(Integer.parseInt(textField.getText())));
         slider.addChangeListener(_ -> {
-            label.setText(slider.getValue() + " Boids");
             textField.setText(String.valueOf(slider.getValue()));
         });
 
