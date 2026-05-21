@@ -7,9 +7,8 @@ import jade.core.behaviours.OneShotBehaviour;
 import jade.lang.acl.ACLMessage;
 
 import java.awt.*;
-import java.util.ArrayList;
+import java.util.*;
 import java.util.List;
-import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -19,19 +18,24 @@ public class Boid extends Agent {
     int fov; // field of view
     int distance; // distance at which to process other boids
     int maxAngleRotation; // max angle that a boid can rotate in a frame
+    int crowdingDistance;
+    int edgeAvoidDistance;
+    float nextX, nextY;
     Triangle triangle;
-    ArrayList<Triangle> boids;
+    Map<AID, Triangle> boids;
 
     protected void setup() {
         rand = new Random();
-        boids = new ArrayList<>();
+        boids = new HashMap<>();
         speed = 5;
         fov = 270;
-        distance = 25;
-        maxAngleRotation = 5;
+        distance = 50;
+        maxAngleRotation = 10;
+        crowdingDistance = distance;
+        edgeAvoidDistance = distance /2;
 
         Color c = new Color(rand.nextInt(255), rand.nextInt(255), rand.nextInt(255));
-        triangle = new Triangle(rand.nextInt(800), rand.nextInt(600), rand.nextInt(360), c);
+        triangle = new Triangle(rand.nextInt(800), rand.nextInt(500), rand.nextInt(360), c);
 
         addBehaviour(new ReceiveMessage());
     }
@@ -46,16 +50,14 @@ public class Boid extends Agent {
             if (msg != null) {
                 String content = msg.getContent();
                 switch (content) {
-                    case "delete" ->
-                        doDelete();
-                    case "beginUpdate" ->
-                        updating = true;
+                    case "delete" -> doDelete();
+                    case "beginUpdate" -> updating = true;
                     case "endUpdate" -> {
                         updating = false;
                         addBehaviour(new UpdatePosition());
                     }
                     default -> {
-                        Pattern pattern = Pattern.compile("x=(\\d+), y=(\\d+), angle=(\\d+), color=.*r=(\\d*),g=(\\d*),b=(\\d*)");
+                        Pattern pattern = Pattern.compile("x=(-*\\d+\\.\\d+), y=(-*\\d+\\.\\d+), angle=(-*\\d+\\.\\d+), color=.*r=(\\d+),g=(\\d+),b=(\\d+)");
                         Matcher matcher = pattern.matcher(msg.getContent());
 
                         if (!matcher.find()) {
@@ -65,14 +67,15 @@ public class Boid extends Agent {
                         }
 
                         Triangle triangle = new Triangle();
-                        triangle.x = Integer.parseInt(matcher.group(1));
-                        triangle.y = Integer.parseInt(matcher.group(2));
-                        triangle.angle = Integer.parseInt(matcher.group(3));
+                        triangle.x = Float.parseFloat(matcher.group(1));
+                        triangle.y = Float.parseFloat(matcher.group(2));
+                        triangle.angle = Float.parseFloat(matcher.group(3));
                         int r = Integer.parseInt(matcher.group(4));
                         int g = Integer.parseInt(matcher.group(5));
                         int b = Integer.parseInt(matcher.group(6));
                         triangle.color = new Color(r, g, b);
-                        boids.add(triangle);}
+                        boids.put(msg.getSender(), triangle);
+                    }
                 }
             } else block();
         }
@@ -80,13 +83,27 @@ public class Boid extends Agent {
 
     class UpdatePosition extends OneShotBehaviour {
         public void action() {
-            ArrayList<Triangle> boidsToProcess = new ArrayList<>();
-            for (Triangle tri : boids)
-                if (getDistance(triangle.x, triangle.y, tri.x, tri.y) <= distance)
-                    boidsToProcess.add(tri);
+            List<Triangle> localBoids = getLocalBoids();
 
-            removeSelf(boidsToProcess);
-            updateAngle(boidsToProcess);
+            nextX = 0;
+            nextY = 0;
+            if (!localBoids.isEmpty()) {
+                float angleAverage = 0, xAverage = 0, yAverage = 0;
+                for (Triangle triangle : localBoids) {
+                    xAverage += triangle.x;
+                    yAverage += triangle.y;
+                    angleAverage += triangle.angle;
+                }
+
+                xAverage /= localBoids.size();
+                yAverage /= localBoids.size();
+                angleAverage /= localBoids.size();
+
+                alignToOthers(angleAverage, maxAngleRotation);
+                avoidEdges();
+                moveToCenter(xAverage, yAverage);
+                avoidOthers(localBoids);
+            }
             updateTranslationAndRotation();
 
             ACLMessage msg = new ACLMessage(ACLMessage.INFORM);
@@ -95,49 +112,99 @@ public class Boid extends Agent {
             send(msg);
         }
 
-        int getDistance(int x1, int y1, int x2, int y2) {
-            return (int) Math.round(Math.sqrt(Math.pow((x2 - x1), 2) + Math.pow((y2 - y1), 2)));
+        List<Triangle> getLocalBoids() {
+            List<Triangle> boidsToProcess = new ArrayList<>();
+            for (Triangle tri : boids.values()) {
+                if (triangle.x == tri.x && triangle.y == tri.y) continue; // && triangle.angle == tri.angle
+
+                double dist = Math.sqrt(Math.pow((tri.x - triangle.x), 2) + Math.pow((tri.y - triangle.y), 2));
+
+                if ((dist <= distance) /*&& (isWithinView(triangle, tri))*/)
+                    boidsToProcess.add(tri);
+            }
+            return boidsToProcess;
         }
 
-        void removeSelf(List<Triangle> triangles) {
+        boolean isWithinView(Triangle self, Triangle target) {
+            float x = target.x - self.x, y = target.y - self.y;
+            float targetAngle = (float) Math.atan2(x, -y);
+            float a = targetAngle - self.angle;
+            if (a > 180) a -= 360;
+            else if (a <= -180) a += 360;
+
+            return a < fov / 2f;
+        }
+
+        void alignToOthers(float averageAngle, int maxAngleRotation) {
+            float a = averageAngle - triangle.angle;
+            if (a > 180) a -= 360;
+            else if (a <= -180) a += 360;
+
+            if (Math.abs(a) < maxAngleRotation) triangle.angle += a;
+            else if (a > 0) triangle.angle += maxAngleRotation;
+            else if (a < 0) triangle.angle -= maxAngleRotation;
+
+            if (triangle.angle < 0) triangle.angle += 360;
+            else if (triangle.angle > 360) triangle.angle -= 360;
+        }
+
+        void avoidEdges() {
+            double frontAngleRadians = triangle.angle * Math.PI / 180;
+            float x = (float) (Math.sin(frontAngleRadians) * speed);
+            float y = (float) (-Math.cos(frontAngleRadians) * speed);
+
+            int maxRot = maxAngleRotation + maxAngleRotation /2;
+
+            if (triangle.x + x < edgeAvoidDistance) // left wall
+                alignToOthers(90, maxRot);
+            else if (triangle.x + x > 800 - edgeAvoidDistance) // right wall
+                alignToOthers(270, maxRot);
+
+            if (triangle.y + y < edgeAvoidDistance)
+                alignToOthers(180, maxRot);
+            else if (triangle.y + y > 500 - edgeAvoidDistance)
+                alignToOthers(0, maxRot);
+        }
+
+        void moveToCenter(float averageX, float averageY) {
+            // Translate to relative coordinates
+            averageX -= triangle.x;
+            averageY -= triangle.y;
+
+            // Normalize vector
+            double length = Math.sqrt(averageX * averageX + averageY * averageY);
+            if (length == 0) return;
+            averageX /= (float) length;
+            averageY /= (float) length;
+
+            nextX += averageX;
+            nextY += averageY;
+        }
+
+        void avoidOthers(List<Triangle> triangles) {
             for (Triangle tri : triangles) {
-                if (triangle.x == tri.x && triangle.y == tri.y) {
-                    triangles.remove(tri);
-                    return;
-                }
+                float dist = (float) Math.sqrt(Math.pow((tri.x - triangle.x), 2) + Math.pow((tri.y - triangle.y), 2));
+
+                if (dist > crowdingDistance) continue;
+
+                nextX += (triangle.x - tri.x) / dist * 2;
+                nextY += (triangle.y - tri.y) / dist * 2;
             }
         }
 
-        void updateAngle(List<Triangle> triangles) {
-            if (triangles.isEmpty()) return;
-
-            int sum = triangles.stream().map(x -> x.angle).reduce(0, Integer::sum);
-            int targetAngle = sum / triangles.size();
-
-            int a = targetAngle - triangle.angle;
-            if (a > 180) a -= 360;
-            else if (a <= -180) a += 360;
-            if (a > 0) triangle.angle -= maxAngleRotation;
-            else if (a < 0) triangle.angle += maxAngleRotation;
-
-            if (triangle.angle < 0) triangle.angle += 360;
-            else if(triangle.angle > 360) triangle.angle -= 360;
-        }
-
         void updateTranslationAndRotation() {
-            double rad = triangle.angle * Math.PI / 180;
-            int x = (int) Math.round(Math.sin(rad) * speed);
-            int y = (int) Math.round(-Math.cos(rad) * speed);
+            double frontAngleRadians = triangle.angle * Math.PI / 180;
+            nextX += (float) (Math.sin(frontAngleRadians) * speed);
+            nextY += (float) (-Math.cos(frontAngleRadians) * speed);
 
-            triangle.x += x;
-            triangle.y += y;
+            triangle.x += nextX;
+            triangle.y += nextY;
 
             // clamp x y within screen bounds
-            if (triangle.x > 800) triangle.x -= 800;
-            else if (triangle.x < 0) triangle.x += 800;
-            if (triangle.y > 500) triangle.y -= 500;
-            else if (triangle.y < 0) triangle.y += 500;
-
+            if (triangle.x > 1000) triangle.x -= 1000;
+            else if (triangle.x < 0) triangle.x += 1000;
+            if (triangle.y > 700) triangle.y -= 700;
+            else if (triangle.y < 0) triangle.y += 700;
         }
     }
 }

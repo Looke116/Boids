@@ -13,6 +13,12 @@ public class Canvas extends JPanel {
         for (Triangle triangle : triangles) {
             g.setColor(triangle.color);
             g.fillPolygon(triangle.getPolygon());
+
+//            int distance = 25;
+//            double angle = triangle.angle * Math.PI / 180;
+//            int x = (distance * Math.sin(angle)) + triangle.x;
+//            int y = (distance * -Math.cos(angle)) + triangle.y;
+//            g.drawLine(triangle.x,triangle.y, x,y);
         }
     }
 }

@@ -4,7 +4,6 @@ import jade.core.AID;
 import jade.core.Agent;
 import jade.core.behaviours.CyclicBehaviour;
 import jade.core.behaviours.TickerBehaviour;
-import jade.domain.FIPAAgentManagement.Envelope;
 import jade.lang.acl.ACLMessage;
 import jade.wrapper.AgentController;
 import jade.wrapper.PlatformController;
@@ -19,13 +18,12 @@ import java.util.regex.Pattern;
 
 public class BoidsManager extends Agent {
     BoidsGUI boidsGUI;
-    int boidsCount;
     List<AID> boids;
     Map<AID, Triangle> boidsDetails;
     ACLMessage periodicUpdate;
     ACLMessage beginUpdate;
     ACLMessage endUpdate;
-    int fps = 10;
+    int fps = 30;
 
     ReceiveBoidsUpdate receiveBoidsUpdateBehaviour;
     UpdateBehaviour updateBehaviour;
@@ -45,33 +43,25 @@ public class BoidsManager extends Agent {
         receiveBoidsUpdateBehaviour = new ReceiveBoidsUpdate();
         updateBehaviour = new UpdateBehaviour(this, 1000 / fps);
 
-        boidsGUI.startButton.addActionListener(_ -> {
-            boidsCount = boidsGUI.slider.getValue();
-            createBoids();
-        });
-        boidsGUI.endButton.addActionListener(_ -> {
-            deleteBoids();
-            boidsDetails.clear();
-            boids.clear();
-        });
+        boidsGUI.startButton.addActionListener(_ -> createBoids(boidsGUI.slider.getValue()));
+        boidsGUI.endButton.addActionListener(_ -> deleteBoids());
     }
 
-    void createBoids() {
+    void createBoids(int boidsCount) {
         PlatformController container = getContainerController();
         try {
             for (int i = 0; i < boidsCount; i++) {
                 String localName = "boid_" + i;
                 AgentController boid = container.createNewAgent(localName, "org.example.Boid", null);
                 boid.start();
-                AID aid =new AID(localName, AID.ISLOCALNAME);
+                AID aid = new AID(localName, AID.ISLOCALNAME);
                 boids.add(aid);
                 periodicUpdate.addReceiver(aid);
                 beginUpdate.addReceiver(aid);
                 endUpdate.addReceiver(aid);
-
-                addBehaviour(receiveBoidsUpdateBehaviour);
-                addBehaviour(updateBehaviour);
             }
+            addBehaviour(receiveBoidsUpdateBehaviour);
+            addBehaviour(updateBehaviour);
         } catch (Exception e) {
             System.err.println("Exception while adding boids: " + e);
             e.printStackTrace();
@@ -88,6 +78,9 @@ public class BoidsManager extends Agent {
 
         removeBehaviour(receiveBoidsUpdateBehaviour);
         removeBehaviour(updateBehaviour);
+
+        boids.clear();
+        boidsDetails.clear();
     }
 
     class UpdateBehaviour extends TickerBehaviour {
@@ -99,8 +92,9 @@ public class BoidsManager extends Agent {
         protected void onTick() {
             send(beginUpdate);
 
-            for (AID aid : boidsDetails.keySet()) {
+            for (AID aid : boidsDetails.keySet()) { // this has a chance to crash when stopping the simulation
                 periodicUpdate.setContent(boidsDetails.get(aid).toString());
+                periodicUpdate.setSender(aid);
                 send(periodicUpdate);
             }
 
@@ -117,7 +111,7 @@ public class BoidsManager extends Agent {
             ACLMessage msg = receive();
 
             if (msg != null) {
-                Pattern pattern = Pattern.compile("x=(\\d+), y=(\\d+), angle=(\\d+), color=.*r=(\\d*),g=(\\d*),b=(\\d*)");
+                Pattern pattern = Pattern.compile("x=(-*\\d+\\.\\d+), y=(-*\\d+\\.\\d+), angle=(-*\\d+\\.\\d+), color=.*r=(\\d+),g=(\\d+),b=(\\d+)");
                 Matcher matcher = pattern.matcher(msg.getContent());
 
                 if (!matcher.find()) {
@@ -127,9 +121,9 @@ public class BoidsManager extends Agent {
                 }
 
                 Triangle triangle = new Triangle();
-                triangle.x = Integer.parseInt(matcher.group(1));
-                triangle.y = Integer.parseInt(matcher.group(2));
-                triangle.angle = Integer.parseInt(matcher.group(3));
+                triangle.x = Float.parseFloat((matcher.group(1)));
+                triangle.y = Float.parseFloat(matcher.group(2));
+                triangle.angle = Float.parseFloat(matcher.group(3));
                 int r = Integer.parseInt(matcher.group(4));
                 int g = Integer.parseInt(matcher.group(5));
                 int b = Integer.parseInt(matcher.group(6));

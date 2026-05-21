@@ -3,7 +3,7 @@ package org.example;
 import java.awt.*;
 
 public class Triangle {
-    int x, y, angle;
+    float x, y, angle;
     Color color;
 
     public Triangle() {
